@@ -19,4 +19,7 @@ struct RemoteStream: Decodable {
     let audioBitrate: Int?
     let videoBitrate: Int?
     let filesize: Int?
+    
+    /// Wait from when the server sent the streams until `url` may be requested. Missing from older servers.
+    let availableInMs: Int?
 }

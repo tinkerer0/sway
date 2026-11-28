@@ -101,6 +101,7 @@ struct SolverDiskCacheTests {
 
             // 고정 player로 만든 재생 주소가 실제로 받아지는지 앞 2바이트만 받아 본다.
             let audio = try #require(streams.filterAudioOnly().highestAudioBitrateStream())
+            try await audio.waitUntilAvailable()
             var request = URLRequest(url: audio.url)
             request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
             let (_, response) = try await URLSession.shared.data(for: request)
@@ -118,6 +119,44 @@ struct SolverDiskCacheTests {
             #expect(!streams.filterAudioOnly().isEmpty)
             let repinned = try #require(YouTube.playerPin.current())
             #expect(repinned != broken)
+        }
+    }
+    @Test("2026-11월 player(b485e332·92eef845 main/tcl)의 n·sig 서명을 해석한다", arguments: [
+        ("https://www.youtube.com/s/player/b485e332/player_ias.vflset/en_US/base.js",
+         "rYKKd90cGmViBQaX", "3zbfWwYE4asG8",
+         "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A",
+         "01020304050607081D0A0B0C0D0E0F101112131415161718191A1B1C3A1E1F202122232425262700292A2B2C2D2E2F30313233343536373839283B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A"),
+        ("https://www.youtube.com/s/player/b485e332/player_ias_tcl.vflset/en_US/base.js",
+         "rYKKd90cGmViBQaX", "vSwisZogGk3ro4",
+         "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A",
+         "230E0405060703090A0B0C0D020F101112131415161718191A1B1C1D1E1F202122082425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F6061626364656667"),
+        ("https://www.youtube.com/s/player/92eef845/player_ias.vflset/en_US/base.js",
+         "rYKKd90cGmViBQaX", "3tU2ya-IJqhNt",
+         "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A",
+         "5D6564636261605F5E445C5B5A595857565554535251504F4E4D4C4B4A494847464566434241403F3E3D3C3B3A393837363500333231302F692D2C2B2A292827262524232221201F1E1D1C1B1A191817161514131211100F0E0D0C0B0A09080706050403020134"),
+        ("https://www.youtube.com/s/player/92eef845/player_ias_tcl.vflset/en_US/base.js",
+         "rYKKd90cGmViBQaX", "Tk5OqnIAYVzPJeT",
+         "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A",
+         "696867666564636261605F5E5D5C5B5A5958576A5554535251504F4E4D4C4B4A494847464544433C41403F3E3D563B3A393837363534333231302F2E2D2C2B2A292827262524232221201F1E1D1C1B1A191817161514131211100F0E0D0C0B0A09080706050403"),
+    ])
+    func solvesNovember2026Players(_ urlString: String, _ nIn: String, _ nOut: String, _ sigInHex: String, _ sigOutHex: String) async throws {
+        func hexBytes(_ hex: String) -> String {
+            var bytes: [UInt8] = []
+            var i = hex.startIndex
+            while i < hex.endIndex {
+                let next = hex.index(i, offsetBy: 2)
+                bytes.append(UInt8(hex[i..<next], radix: 16)!)
+                i = next
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        try await withIsolatedCaches { _ in
+            let (data, _) = try await URLSession.shared.data(from: URL(string: urlString)!)
+            let js = try #require(String(data: data, encoding: .utf8))
+            let sigIn = hexBytes(sigInHex), sigOut = hexBytes(sigOutHex)
+            let solved = try SignatureSolver(js: js).batchSolve(request: .init(nInputs: [nIn], sigInputs: [sigIn]))
+            #expect(solved.nMap[nIn] == nOut)
+            #expect(solved.sigMap[sigIn] == sigOut)
         }
     }
 }

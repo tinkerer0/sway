@@ -43,3 +43,8 @@
 - 저장하는 것은 player 주소와 만든 시각뿐이다.
 - 전처리본은 최근 네 개를 남긴다.
 - 시험: `PlayerPinStoreTests`(만료·덮어쓰기·거부)와 `SolverDiskCacheTests`의 실제 조회 2개. 다시 켠 것처럼 만들면 전체 분석 횟수(`SignatureSolver.fullSolves`)가 늘지 않고 재생 주소가 받아지는지, 받을 수 없는 player를 고정하면 페이지 player로 돌아가는지를 본다.
+
+2026-11-29 추가(YouTube player JS 변경 대응 및 preroll 대기 통합):
+- 기준 upstream `alexeichhorn/YouTubeKit` `7f75a229` 변경을 통합했다: DRM 보호 포맷(`drmFamilies`) 제외, 새 `errorScreen` 재생 불가 메시지 파싱, `InnerTube+PrerollAds.swift` 및 `Stream.availableAt` / `Stream.waitUntilAvailable()`. 클라이언트 목록은 Sway의 데이터 사용량 정책에 맞춰 기존 `[.visionOS, .web]` 2개를 유지하고, 같은 `itag`가 여러 클라이언트에서 오면 `availableAt`이 더 빠른 스트림을 우선한다.
+- JavaScript 서명 해석 리소스(`yt_ejs_helper.js`, `meriyah.umd.js` 7.4.2, `astring.umd.js` 1.9.0)를 `yt-dlp/ejs` `09951307`(2026-11-26)에서 다시 빌드해 교체했다. YouTube 최신 player(`b485e332`, `92eef845` 등)의 `a.addOnDisposeCallback is not a function` 오류와 `player_ias_tcl` variant의 `"no solutions"` 오류를 해결한다.
+- `SignatureSolver.swift`에 esbuild 번들용 임시 `globalThis.require` 바인딩(초기화 직후 제거)·`jsc.default` 호출 호환, `meriyah` 7.4.2가 JavaScriptCore 단독 컨텍스트에서 요구하는 `structuredClone` 폴리필, 그리고 구버전 디스크 전처리 캐시와 분리하기 위한 `diskKey` 리비전 솔트(`ejs-09951307`)를 추가했다.

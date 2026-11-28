@@ -146,27 +146,26 @@ public class YouTube {
     public func checkAvailability() async throws {
         let (status, messages) = try Extraction.playabilityStatus(watchHTML: await watchHTML)
 
-        for reason in messages {
-            switch status {
-            case .unplayable:
-                if reason?.starts(with: "Join this channel to get access to members-only content") ?? false { // TODO: original compared to tuple
-                    throw YouTubeKitError.membersOnly
-                }
-            case .loginRequired:
-                if reason.map({ $0.starts(with: "This is a private video") || $0.starts(with: "This video is private") }) ?? false { // TODO: original: reason == ["This is a private video. ", "Please sign in to verify that you may see it."] {
-                    throw YouTubeKitError.videoPrivate
-                }
-            case .error:
-                throw YouTubeKitError.videoUnavailable
-            case .liveStream:
-                let streamingData = try await videoInfos.map { $0.streamingData }
-                if streamingData.allSatisfy({ $0?.hlsManifestUrl == nil }) {
-                    throw YouTubeKitError.liveStreamError
-                }
-                continue
-            case .ok, .none:
-                continue
+        switch status {
+        case .unplayable:
+            if messages.contains(where: { $0.starts(with: "Join this channel to get access to members-only content") }) {
+                throw YouTubeKitError.membersOnly
             }
+        case .loginRequired:
+            if messages.contains(where: {
+                $0 == "Private video" || $0.starts(with: "This is a private video") || $0.starts(with: "This video is private")
+            }) {
+                throw YouTubeKitError.videoPrivate
+            }
+        case .error:
+            throw YouTubeKitError.videoUnavailable
+        case .liveStream:
+            let streamingData = try await videoInfos.map { $0.streamingData }
+            if streamingData.allSatisfy({ $0?.hlsManifestUrl == nil }) {
+                throw YouTubeKitError.liveStreamError
+            }
+        case .ok, .none:
+            break
         }
     }
     
@@ -299,13 +298,15 @@ public class YouTube {
 
 #if canImport(JavaScriptCore)
     private func extractLocalStreams() async throws -> [Stream] {
-        let allStreamingData = try await self.streamingData
+        // loads fallback clients if the default ones returned no streaming data
+        _ = try await self.streamingData
         let videoInfos = try await self.videoInfos
 
         var streams = [Stream]()
-        var existingITags = Set<Int>()
+        var existingITagIndex = [Int: Int]()
 
-        func process(streamingData: InnerTube.StreamingData, videoInfo: InnerTube.VideoInfo) async throws {
+        func process(videoInfo: InnerTube.VideoInfo) async throws {
+            guard let streamingData = videoInfo.streamingData else { return }
 
             try Task.checkCancellation()
             var streamManifest = Extraction.applyDescrambler(streamData: streamingData)
@@ -327,25 +328,30 @@ public class YouTube {
             // filter out dubbed audio tracks
             streamManifest = Extraction.filterOutDubbedAudio(streamManifest: streamManifest)
 
-            let newStreams = streamManifest.compactMap { try? Stream(format: $0) }
+            let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt) }
 
-            // make sure only one stream per itag exists
+            // Keep one stream per itag, preferring one that becomes available sooner (shorter preroll wait).
             for stream in newStreams {
-                if existingITags.insert(stream.itag.itag).inserted {
+                if let index = existingITagIndex[stream.itag.itag] {
+                    if stream.availableAt < streams[index].availableAt {
+                        streams[index] = stream
+                    }
+                } else {
+                    existingITagIndex[stream.itag.itag] = streams.count
                     streams.append(stream)
                 }
             }
         }
 
-        for (streamingData, videoInfo) in zip(allStreamingData, videoInfos) {
-            try await process(streamingData: streamingData, videoInfo: videoInfo)
+        for videoInfo in videoInfos {
+            try await process(videoInfo: videoInfo)
         }
 
         // if no progressive (audio+video) tracks were found, try to do one more call to maybe get them
         if !streams.contains(where: { $0.includesVideoAndAudioTrack }) {
-            if let videoInfo = try? await loadAdditionalVideoInfos(forClient: .mediaConnectFrontend), let streamingData = videoInfo.streamingData {
+            if let videoInfo = try? await loadAdditionalVideoInfos(forClient: .mediaConnectFrontend), videoInfo.streamingData != nil {
                 os_log("Found no progressive streams. Called mediaConnectFrontend client to get additional video infos", log: log, type: .info)
-                try await process(streamingData: streamingData, videoInfo: videoInfo)
+                try await process(videoInfo: videoInfo)
             }
         }
 

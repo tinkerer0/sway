@@ -58,6 +58,37 @@ class SignatureSolver {
         
         // Minimal DOM/env shims (matches `setupNodes`)
         ctx.evaluateScript(#"""
+            if (typeof globalThis.structuredClone !== 'function') {
+                globalThis.structuredClone = function structuredClone(value, seen) {
+                    if (value === null || typeof value !== 'object') return value;
+                    if (!seen) seen = new Map();
+                    if (seen.has(value)) return seen.get(value);
+                    if (value instanceof Date) return new Date(value.getTime());
+                    if (value instanceof RegExp) return new RegExp(value.source, value.flags);
+                    if (Array.isArray(value)) {
+                        const out = [];
+                        seen.set(value, out);
+                        for (let i = 0; i < value.length; i++) out[i] = structuredClone(value[i], seen);
+                        return out;
+                    }
+                    if (value instanceof Map) {
+                        const out = new Map();
+                        seen.set(value, out);
+                        value.forEach((v, k) => out.set(structuredClone(k, seen), structuredClone(v, seen)));
+                        return out;
+                    }
+                    if (value instanceof Set) {
+                        const out = new Set();
+                        seen.set(value, out);
+                        value.forEach((v) => out.add(structuredClone(v, seen)));
+                        return out;
+                    }
+                    const out = {};
+                    seen.set(value, out);
+                    for (const key of Object.keys(value)) out[key] = structuredClone(value[key], seen);
+                    return out;
+                };
+            }
             globalThis.XMLHttpRequest = { prototype: {} };
             globalThis.URL = class URL {
                 constructor(url) {
@@ -91,8 +122,19 @@ class SignatureSolver {
         try evalResource("meriyah", "umd.js")
         try evalResource("astring", "umd.js")
         
+        // Provide temporary CommonJS require shim for esbuild-bundled yt-dlp/ejs helper,
+        // then remove it so player JS executes without a foreign `require` global.
+        ctx.evaluateScript(#"""
+            globalThis.require = function(id) {
+                if (id === "meriyah") return globalThis.meriyah;
+                if (id === "astring") return globalThis.astring;
+                throw new Error("Unsupported module: " + id);
+            };
+        """#)
+        
         // Load generated yt-ejs helper
         try evalResource("yt_ejs_helper", "js")
+        ctx.evaluateScript("delete globalThis.require;")
         setupSeconds = Date().timeIntervalSince(started)
     }
     
@@ -139,9 +181,9 @@ class SignatureSolver {
         let decoder = JSONDecoder()
         let json = try String(data: encoder.encode(input), encoding: .utf8)!
         
-        // Call the global `jsc` function defined by yt-ejs
+        // Call the global `jsc` function (or its CommonJS default export) defined by yt-ejs
         ctx.setObject(json, forKeyedSubscript: "swiftInput" as NSString)
-        let js = "JSON.stringify(jsc(JSON.parse(swiftInput)))"
+        let js = "JSON.stringify((typeof jsc === 'function' ? jsc : jsc.default)(JSON.parse(swiftInput)))"
         guard let result = ctx.evaluateScript(js) else {
             throw SignatureSolverError.evaluationFailed
         }
@@ -248,8 +290,11 @@ class SignatureSolver {
 
     // MARK: - Sway disk cache
 
+    // Bump whenever yt_ejs_helper.js preprocessing output changes so stale cached programs are not reused.
+    private static let solverCacheRevision = "ejs-09951307"
+
     static func diskKey(_ js: String) -> String {
-        let data = Data(js.utf8)
+        let data = Data("\(solverCacheRevision)\0\(js)".utf8)
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
         data.withUnsafeBytes { _ = CC_SHA256($0.baseAddress, CC_LONG(data.count), &digest) }
         return digest.map { String(format: "%02x", $0) }.joined()

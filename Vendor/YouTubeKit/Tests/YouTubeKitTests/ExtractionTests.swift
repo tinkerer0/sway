@@ -17,6 +17,73 @@ final class ExtractionTests: XCTestCase {
         XCTAssertEqual(videoID, "2lAe1cqCOXo")
     }
 
+    func testDescramblerExcludesDRMFormatsBeforeMergingClients() throws {
+        let json = #"""
+        [
+            {
+                "formats": [
+                    {"itag": 18, "mimeType": "video/mp4", "url": "https://example.com/protected-video", "drmFamilies": ["WIDEVINE"]}
+                ],
+                "adaptiveFormats": [
+                    {"itag": 140, "mimeType": "audio/mp4", "url": "https://example.com/protected-audio", "drmFamilies": ["WIDEVINE"]}
+                ]
+            },
+            {
+                "formats": [
+                    {"itag": 18, "mimeType": "video/mp4", "url": "https://example.com/clear-video"}
+                ],
+                "adaptiveFormats": [
+                    {"itag": 140, "mimeType": "audio/mp4", "url": "https://example.com/clear-audio", "drmFamilies": []}
+                ]
+            }
+        ]
+        """#
+        let responses = try JSONDecoder().decode([InnerTube.StreamingData].self, from: Data(json.utf8))
+        let formats = responses.flatMap { Extraction.applyDescrambler(streamData: $0) }
+        XCTAssertEqual(formats.map(\.itag), [18, 140])
+        XCTAssertEqual(formats.compactMap(\.url), ["https://example.com/clear-video", "https://example.com/clear-audio"])
+    }
+
+    func testPrerollWaitDurationReadsAdsAndIgnoresUnexpectedAdFormats() throws {
+        let json = #"""
+        [
+            {
+                "adPlacements": [
+                    {"adPlacementRenderer": {"config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}}, "renderer": {"instreamVideoAdRenderer": {"skipOffsetMilliseconds": 5000, "playerVars": "length_seconds=15"}}}},
+                    {"adPlacementRenderer": {"config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_END"}}, "renderer": {"adBreakServiceRenderer": {}}}},
+                    {"unknownPlacementRenderer": {}},
+                    {"adPlacementRenderer": {"config": {"adPlacementConfig": {"kind": "AD_PLACEMENT_KIND_START"}}, "renderer": {"linearAdSequenceRenderer": {"linearAds": [{"instreamVideoAdRenderer": {"skipOffsetMilliseconds": 2000}}, {"instreamVideoAdRenderer": {"playerVars": "length_seconds=3"}}]}}}}
+                ],
+                "adSlots": [
+                    {"adSlotRenderer": {"adSlotMetadata": {"triggerEvent": "SLOT_TRIGGER_EVENT_BEFORE_CONTENT"}, "fulfillmentContent": {"fulfilledLayout": {"playerBytesAdLayoutRenderer": {"renderingContent": {"instreamVideoAdRenderer": {"playerVars": "foo=bar&length_seconds=6"}}}}}}},
+                    {"adSlotRenderer": {"adSlotMetadata": {"triggerEvent": "SLOT_TRIGGER_EVENT_LAYOUT_ID_ENTERED"}}}
+                ]
+            },
+            {
+                "videoDetails": {"videoId": "abc", "thumbnail": {"thumbnails": []}},
+                "adSlots": "unexpected"
+            }
+        ]
+        """#
+        let videoInfos = try JSONDecoder().decode([InnerTube.VideoInfo].self, from: Data(json.utf8))
+        XCTAssertEqual(videoInfos.map(\.prerollWaitDuration), [16, 0])
+        XCTAssertEqual(videoInfos[1].videoDetails?.videoId, "abc")
+    }
+
+    func testPlayabilityStatusReadsInterstitialErrors() throws {
+        let cases: [(String, Extraction.InitialPlayerResponse.PlayabilityStatus.Status, [String])] = [
+            (#"{"status":"LOGIN_REQUIRED","errorScreen":{"playerInterstitialRenderer":{"content":{"interstitialViewModel":{"title":{"content":"Private video"},"description":{"content":"Please sign in."}}}}}}"#, .loginRequired, ["Private video", "Please sign in."]),
+            (#"{"status":"LOGIN_REQUIRED","reason":"Private video","messages":["This is a private video."]}"#, .loginRequired, ["Private video", "This is a private video."]),
+            (#"{"status":"ERROR"}"#, .error, [])
+        ]
+        for (playabilityStatus, expectedStatus, expectedMessages) in cases {
+            let html = "var ytInitialPlayerResponse = {\"playabilityStatus\":\(playabilityStatus)};"
+            let (status, messages) = try Extraction.playabilityStatus(watchHTML: html)
+            XCTAssertEqual(status, expectedStatus)
+            XCTAssertEqual(messages, expectedMessages)
+        }
+    }
+
     func testJSURLUsesExtractedPlayerPath() throws {
         let html = #"ytcfg.set({"STS":20515});var ytInitialPlayerResponse = {};var ytplayer = {"config":{"assets":{"js":"/s/player/6c5cb4f4/player_ias.vflset/en_US/base.js"}}};"#
         let jsURL = try Extraction.jsURL(html: html)

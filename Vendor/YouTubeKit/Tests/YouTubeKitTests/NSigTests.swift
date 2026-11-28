@@ -196,6 +196,10 @@ struct NSigTests {
         NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/76ad2fe8/tv-player-es6.vflset/tv-player-es6.js")!, input: "V8pdMGD0Sz_M0DRT", output: "rBnTGCWGFpwByA"),
         NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/631d3938/tv-player-ias.vflset/tv-player-ias.js")!, input: "KBx1qz7jMhxELa8c", output: "ttPvh7WIptsgSw"),
         NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/631d3938/tv-player-es6.vflset/tv-player-es6.js")!, input: "KBx1qz7jMhxELa8c", output: "ttPvh7WIptsgSw"),
+        NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/b485e332/player_ias.vflset/en_US/base.js")!, input: "rYKKd90cGmViBQaX", output: "3zbfWwYE4asG8"),
+        NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/b485e332/player_ias_tcl.vflset/en_US/base.js")!, input: "rYKKd90cGmViBQaX", output: "vSwisZogGk3ro4"),
+        NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/92eef845/player_ias.vflset/en_US/base.js")!, input: "rYKKd90cGmViBQaX", output: "3tU2ya-IJqhNt"),
+        NSigPlayerRequest(playerURL: URL(string: "https://www.youtube.com/s/player/92eef845/player_ias_tcl.vflset/en_US/base.js")!, input: "rYKKd90cGmViBQaX", output: "Tk5OqnIAYVzPJeT"),
     ])
     func nSigForPlayerURL(_ request: NSigPlayerRequest) async throws {
         let js = try await downloadJavascript(fromURL: request.playerURL)

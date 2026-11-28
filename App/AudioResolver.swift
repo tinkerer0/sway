@@ -21,7 +21,7 @@ enum YouTubeAudioSource {
         guard let best = aac.highestAudioBitrateStream() else { throw AudioError.unavailable }
         let rawDuration = URLComponents(url: best.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "dur" }?.value
         let duration = rawDuration.flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 && $0 < 604800 ? $0 : nil }
-        return ResolvedAudio(url: best.url, bitrate: best.bitrate ?? 0, duration: duration)
+        return ResolvedAudio(url: best.url, bitrate: best.bitrate ?? 0, duration: duration, availableAt: best.availableAt)
     }
     /// 곡 사이에 공유하는 player 문맥을 버린다. 다음 조회는 watch 페이지부터 다시 받는다.
     static func invalidateSharedContext() { YouTube.invalidateSharedPageContext() }

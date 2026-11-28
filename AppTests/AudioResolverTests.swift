@@ -250,4 +250,23 @@ final class AudioResolverTests: XCTestCase {
         XCTAssertFalse(controller.wantsPlayback); XCTAssertEqual(controller.current?.id, a.id)
     }
 
+    func testResolvedAudioWaitsUntilAvailableAndSupportsCancellation() async throws {
+        let ready = ResolvedAudio(url: URL(string: "https://example.invalid/ready")!, bitrate: 131_000, availableAt: .distantPast)
+        let start = Date()
+        try await ready.waitUntilAvailable()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.1)
+
+        let delayed = ResolvedAudio(url: URL(string: "https://example.invalid/delayed")!, bitrate: 131_000, availableAt: Date().addingTimeInterval(0.15))
+        let waitStart = Date()
+        try await delayed.waitUntilAvailable()
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(waitStart), 0.12)
+
+        let longWait = ResolvedAudio(url: URL(string: "https://example.invalid/long")!, bitrate: 131_000, availableAt: Date().addingTimeInterval(30))
+        let task = Task { try await longWait.waitUntilAvailable() }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        task.cancel()
+        do { try await task.value; XCTFail("취소를 기대함") }
+        catch { XCTAssertTrue(error is CancellationError) }
+    }
+
 }

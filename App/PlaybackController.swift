@@ -256,6 +256,7 @@ import MusicCore
                     item = AVPlayerItem(url: cached.url); bitrate = cached.meta.bitrate; sourceLength = cached.meta.duration
                 } else {
                     let audio = try await resolver.resolve(track.id, refreshing: renewal || refreshing)
+                    try await audio.waitUntilAvailable()
                     try Task.checkCancellation()
                     guard generation == token else { return }
                     // 재생 위치 앞만 조금씩 받으며 저장한다. 길이 정보가 없는 주소는 예전처럼 AVPlayer가 직접 받는다.
@@ -267,7 +268,11 @@ import MusicCore
                     let onEvent: (@Sendable (String) -> Void)? = nil
                     #endif
                     if let made = CachingAudioLoader(id: id, audio: audio, startAt: position, cache: audioCache,
-                                                     refresh: { try await resolver.resolve(id, refreshing: true).url }, onEvent: onEvent) {
+                                                     refresh: {
+                                                         let renewed = try await resolver.resolve(id, refreshing: true)
+                                                         try await renewed.waitUntilAvailable()
+                                                         return renewed.url
+                                                     }, onEvent: onEvent) {
                         loader = made; item = made.makeItem()
                     } else { item = AVPlayerItem(url: audio.url) }
                     bitrate = audio.bitrate; sourceLength = audio.duration

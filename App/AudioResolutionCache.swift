@@ -4,8 +4,15 @@ struct ResolvedAudio: Sendable {
     let url: URL
     let bitrate: Int
     let duration: Double?
-    init(url: URL, bitrate: Int, duration: Double? = nil) {
-        self.url = url; self.bitrate = bitrate; self.duration = duration
+    let availableAt: Date
+    init(url: URL, bitrate: Int, duration: Double? = nil, availableAt: Date = .distantPast) {
+        self.url = url; self.bitrate = bitrate; self.duration = duration; self.availableAt = availableAt
+    }
+    /// 프리롤 광고 대기 시간이 남아 있으면 스트림 요청 가능 시각까지 기다린다. 이미 지났으면 즉시 반환한다.
+    func waitUntilAvailable() async throws {
+        let delay = availableAt.timeIntervalSinceNow
+        guard delay > 0 else { return }
+        try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
     }
 }
 enum AudioError: Error, LocalizedError {
